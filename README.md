@@ -15,57 +15,64 @@ Nalgene generates pairs of sentences and grammar trees by a random (or guided) w
         ( $device.state on ) ) )
 	```
 
+## Install
+
+```
+$ uv add git+https://github.com/spro/nalgene
+```
+
+Or from a clone, `uv run nalgene examples/iot.nlg`.
+
 ## Usage
 
 ```
-$ python generate.py [template.nlg] [entry] [--key=value] ...
+$ nalgene [grammar.nlg] [entry] [--name value] ...
 ```
 
-By default, generation walks through the template tree from the entry `%` node and chooses phrases and values randomly:
+By default, generation walks through the template tree from the entry `%` node and chooses phrases and values randomly. The numbers are each node's position in the sentence: first word, last word and number of words.
 
 ```
-$ python generate.py examples/iot.nlg
-> if the temperature in minnesota is equal to 2 then please turn the office light off thanks
-( %if
-    ( %condition
-        ( %currentWeather
-            ( $location minnesota ) )
-        ( $operator equal to )
-        ( $number 2 ) )
-    ( %setDeviceState
-        ( $device.name office light )
-        ( $device.state off ) ) )
+$ nalgene examples/iot.nlg
+> If the temperature in Tokyo is equal to 6 then turn off the living room light thank you.
+( %
+    ( %if (0, 15, 16)
+        ( %condition (1, 8, 8)
+            ( %currentWeather (1, 4, 4)
+                ( $location.city (4, 4, 1) Tokyo ) )
+            ( $operator (6, 7, 2) equal to )
+            ( $number (8, 8, 1) 6 ) )
+        ( %command (10, 15, 6)
+            ( %setLightState (10, 15, 6)
+                ( $on_off (11, 11, 1) off )
+                ( $light_name (13, 15, 3) living room light ) ) ) ) )
 ```
 
-You can choose an entry point to start generation from:
+You can choose a phrase to start from, and supply values (the rest are chosen randomly):
 
 ```
-$ python generate.py examples/iot.nlg getWeather
-> tell me what it's like in new york
+$ nalgene examples/weather.nlg getWeather --location oslo
+> What is it like in oslo.
 ( %getWeather
-    ( $location new york ) )
+    ( $location (5, 5, 1) oslo ) )
 ```
 
-You can also supply values from the command line (unspecified values will be randomly chosen):
+Or read them from a JSON file, where `-` means standard input:
 
 ```
-$ python generate.py examples/iot.nlg getWeather --location tokyo
-> what is the weather in tokyo ?
-( %getWeather
-    ( $location tokyo ) )
+$ echo '{"entry": "%getWeather", "values": {"$location": "oslo"}}' | nalgene examples/weather.nlg --input -
 ```
 
-Or from a JSON file:
+Use `-n` for the number of examples, `--seed` for reproducible output, and `--json` for one JSON object per line.
 
-```
-$ cat command.json
-{"entry": "%setDeviceState", "values": {"$device.state": "off", "$device.name": "office light"}}
+### From Python
 
-$ cat command.json | python generate.py examples/iot.nlg
-> please turn off the office light
-( %setDeviceState
-    ( $device.state off )
-    ( $device.name office light ) )
+```python
+import random
+from nalgene import generate, load_grammar
+
+grammar = load_grammar("examples/iot.nlg")
+sentence, tree = generate(grammar, rng=random.Random(1))
+tree.to_json()
 ```
 
 ## Syntax

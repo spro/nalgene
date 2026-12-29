@@ -11,6 +11,7 @@ class Node:
         self.passthrough = False
         self.optional = False
         self.position = None
+        self.source = None  # Where it was defined, for error messages
 
         # A name is a type character and some text, or % alone for the start
         # phrase. Only names can be optional: in "you?" it's punctuation.

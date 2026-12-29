@@ -160,6 +160,89 @@ def test_excess_indent_is_reported():
         parse_string(".", "%\n        too far\n")
 
 
+def write_files(folder, **files):
+    for name, source in files.items():
+        path = folder / f"{name.replace('__', '/')}.nlg"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(source)
+    return folder / "main.nlg"
+
+
+@pytest.mark.parametrize("width", [1, 2, 3, 4])
+def test_indent_widths(width):
+    indent = " " * width
+    source = f"%\n{indent}$place\n\n$place\n{indent}city\n{indent * 2}rome\n{indent}state\n{indent * 2}ohio\n"
+    keys = {(s, tree.children[0].key) for s, tree in sample(grammar(source))}
+    assert keys == {("rome", "$place.city"), ("ohio", "$place.state")}
+
+
+@pytest.mark.parametrize("line", ["   three", "\ttab", "      too far"])
+def test_inconsistent_indent_is_reported(line):
+    with pytest.raises(GrammarError, match="Line 3 is indented"):
+        parse_string(".", f"%\n  two\n{line}\n")
+
+
+def test_empty_definition_is_reported(tmp_path):
+    with pytest.raises(GrammarError, match="Line 4: %a has nothing"):
+        parse_string(".", "%\n    %a\n\n%a\n# comment\n\n%b\n    b\n")
+    main_file = write_files(tmp_path, main="@import a.nlg\n%\n    %a\n", a="%a\n")
+    with pytest.raises(GrammarError, match="a.nlg, line 1: %a has nothing"):
+        load_grammar(main_file)
+
+
+@pytest.mark.parametrize("again", ["%a", "%a="])
+def test_duplicate_definition_is_reported(again):
+    with pytest.raises(GrammarError, match=r"Line 7: %a is already defined \(Line 4\)"):
+        parse_string(".", f"%\n    %a\n\n%a\n    one\n\n{again}\n    two\n")
+
+
+def test_duplicate_category_is_reported():
+    with pytest.raises(GrammarError, match=r"Line 4: city is already defined \(Line 2\)"):
+        parse_string(".", "$place\n    city\n        rome\n    city\n        oslo\n")
+
+
+def test_repeated_sequences_are_allowed():
+    assert {s for s, _ in sample(grammar("%\n    a\n    a\n    b\n"))} == {"a", "b"}
+
+
+def test_duplicate_across_imports_is_reported(tmp_path):
+    main_file = write_files(
+        tmp_path, main="@import a.nlg\n%\n    %a\n\n%a\n    two\n", a="%a\n    one\n"
+    )
+    with pytest.raises(GrammarError, match=r"main.nlg, line 5: %a .* \(.*a.nlg, line 1\)"):
+        load_grammar(main_file)
+
+
+def test_file_imported_twice_is_read_once(tmp_path):
+    main_file = write_files(
+        tmp_path,
+        main="@import a.nlg\n@import b.nlg\n%\n    %a %b\n",
+        a="@import c.nlg\n%a\n    %c\n",
+        b="@import c.nlg\n%b\n    %c\n",
+        c="%c\n    x\n",
+    )
+    assert generate(main_file)[0] == "x x"
+
+
+def test_imports_are_beside_the_importing_file(tmp_path):
+    main_file = write_files(
+        tmp_path,
+        main="@import sub/a.nlg\n%\n    %a\n",
+        sub__a="@import b.nlg\n%a\n    %b\n",
+        sub__b="%b\n    right\n",
+        b="%b\n    wrong\n",
+    )
+    assert generate(main_file)[0] == "right"
+
+
+def test_circular_import_is_reported(tmp_path):
+    main_file = write_files(
+        tmp_path, main="@import a.nlg\n%\n    x\n", a="@import main.nlg\n%a\n    x\n"
+    )
+    with pytest.raises(GrammarError, match="Circular import: .*main.nlg imports .*a.nlg imports .*main.nlg"):
+        load_grammar(main_file)
+
+
 def test_fix_sentence_keeps_names_capitalized():
     assert fix_sentence("how is Boston ?  good") == "How is Boston? Good."
 

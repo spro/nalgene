@@ -11,22 +11,41 @@ class Node:
         self.passthrough = False
         self.optional = False
         self.position = None
+        self.source = None  # Where it was defined, for error messages
 
-        # Parse type and options
-        if len(key) > 0:
-            if key.endswith('='):
-                self.passthrough = True
-                key = key[:-1]
-            type_key = key[0]
-            if type_key in node_types:
-                self.type = node_types[type_key]
-        else:
+        # A name is a type character and some text, or % alone for the start
+        # phrase. Only names can be optional: in "you?" it's punctuation.
+        name = key[:-1] if key.endswith('?') else key
+        if name[:1] in node_types and (len(name) > 1 or name == '%'):
+            self.type = node_types[name[0]]
+            self.optional = name != key
+        elif key == '':
             self.type = 'root?'
         self.key = key
 
         self.parent = None
         self.children = []
         self.children_by_key = {}
+
+    @classmethod
+    def word(cls, text):
+        """A regular word, even if it looks like a name, e.g. "$5"."""
+        node = cls('')
+        node.type = 'word'
+        node.key = text
+        return node
+
+    @classmethod
+    def flat(cls):
+        """An empty sentence, to add words to."""
+        node = cls('>')
+        node.type = 'flat'
+        return node
+
+    @property
+    def name(self):
+        """The key without the `?` that marks it as optional."""
+        return self.key[:-1] if self.optional else self.key
 
     @property
     def printable_key(self):
@@ -39,73 +58,46 @@ class Node:
         return self.str(0)
 
     def __getitem__(self, key):
-        # print('[__getitem__]', self, key)
+        """Look up a child by index, by key, or by a dotted path of keys."""
         if isinstance(key, list):
             return self.descend(key)
-        elif isinstance(key, str):
-            # print('get this', key, 'from', self)
-            key = key.split('.')
-            if len(key) == 1:
-                key = key[0]
-                # print('regular key', key)
-                if key in self.children_by_key:
-                    return self.children_by_key[key]
-                else:
-                    return None
-            else:
-                return self.descend(key)
-        else:
-            return self.children[key]
+        if isinstance(key, str):
+            if key in self.children_by_key:
+                return self.children_by_key[key]
+            if '.' in key:
+                return self.descend(key.split('.'))
+            return None
+        return self.children[key]
 
     def __setitem__(self, key, value):
         self.add(Node(key).add(value))
 
     def __contains__(self, key):
-        try:
-            if key in self.children_by_key:
-                return True
-            else:
-                return False
-            self[key]
-            return True
-        except Exception:
-            return False
+        return key in self.children_by_key
 
     def __len__(self):
         return len(self.children)
 
     def __iter__(self):
-        self.iter_c = 0
-        return self
-
-    def __next__(self):
-        if self.iter_c >= len(self.children):
-            raise StopIteration
-        else:
-            child = self.children[self.iter_c]
-            self.iter_c += 1
-            return child
+        return iter(self.children)
 
     @property
     def value(self):
-        str = ""
-        for child in self.children:
-            str += child.key + " "
-        return str
+        return ' '.join(child.key for child in self.children)
 
     def split(self, split):
         return self.key.split(split)
 
     def descend(self, keys):
         child = self[keys[0]]
-        if len(keys) == 1:
+        if child is None or len(keys) == 1:
             return child
         else:
             return child.descend(keys[1:])
 
     @property
     def is_root(self):
-        return self.parent == None
+        return self.parent is None
 
     @property
     def is_leaf(self):
@@ -122,7 +114,7 @@ class Node:
             s = (' ' * indent * 4)
             s += '( '
         s += str(self.key)
-        if self.position != None:
+        if self.position is not None:
             s += ' ' + str(self.position)
         ci = 0
         for child in self.children:
@@ -137,7 +129,7 @@ class Node:
 
     @property
     def in_flat(self):
-        return self.key == '>'
+        return self.type == 'flat'
 
     def to_json(self):
         children = []
@@ -156,7 +148,7 @@ class Node:
     def raw_str(self):
         s = ""
         if self.is_leaf:
-            return self.key
+            return '' if self.in_flat else self.key
         elif self.type == 'seq':
             return ' '.join([c.key for c in self.children])
         for child in self.children:
@@ -166,7 +158,7 @@ class Node:
     def add(self, child, type=None):
         if not isinstance(child, Node):
             child = Node(child)
-        if type != None:
+        if type is not None:
             child.type = type
         self.children.append(child)
         self.children_by_key[child.key] = child
@@ -177,17 +169,11 @@ class Node:
         if not isinstance(child, Node):
             child = Node(child)
         for child_child in child.children:
-            if type != None:
+            if type is not None:
                 child_child.type = type
             self.children.append(child_child)
             self.children_by_key[child_child.key] = child_child
         return self
-
-    def add_at(self, child, indexes):
-        if len(indexes) == 1:
-            return self.add(child)
-        else:
-            return self[indexes[0]].add_at(child, indexes[1:])
 
     @property
     def is_array(self):
@@ -205,13 +191,13 @@ class Node:
             else:
                 child.map_leaves(f)
 
-    def has_parent(self, type, parent_line=[]):
-        if self.parent == None:
+    def has_parent(self, type, parent_line=()):
+        if self.parent is None:
             return False, None
         elif self.parent.type == type:
-            parent_line = [self.parent.key, self.key] + parent_line
+            parent_line = [self.parent.key, self.key, *parent_line]
             return True, parent_line
         else:
-            parent_line = [self.key] + parent_line
+            parent_line = [self.key, *parent_line]
             return self.parent.has_parent(type, parent_line)
 

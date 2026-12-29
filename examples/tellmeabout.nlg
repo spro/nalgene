@@ -1,3 +1,6 @@
+# Not supported yet: records (*) and lookups like @theyIs($person.gender)
+# are a sketch of possible syntax, so this file won't generate anything.
+
 %
     i ~believe $person.name is ~around $person.age ~yearsOld and @theyIs($person.gender) $characteristic
 

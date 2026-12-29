@@ -34,7 +34,7 @@
 
 %getDeviceState
     get the state of the $device_name
-    what is the the state of the $device_name
+    what is the state of the $device_name
     tell me about the $device_name
 
 %getWeather

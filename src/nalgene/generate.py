@@ -21,27 +21,31 @@ def walk_tree(root, current, values=None, start_w=0, rng=random):
     if seq.type != "seq":
         return walk_tree(root, seq, values, start_w, rng)
 
-    flat = Node(">")
+    flat = Node.flat()
     tree = Node(current.key)
+    in_category, names = current.has_parent("value")
+    if in_category:
+        tree.type = "value"
+        tree.key = ".".join(names)
 
     for child in seq:
-        key = child.key
+        key = child.name
 
-        # Optionally skip optional tokens (a lone "?" is just punctuation)
-        if len(key) > 1 and key.endswith("?"):
-            key = key[:-1]
-            if rng.random() < 0.5:
-                continue
+        if child.optional and rng.random() < 0.5:
+            continue
 
         # Expandable token, e.g. %phrase or ~synonym
-        if len(key) > 1 and key[0] in "%~$@":
+        if child.type != "word":
             if key in values:
                 sub_flat, sub_tree = supplied_value(key, values[key])
                 passthrough = False
             else:
                 definition = root[key]
                 if definition is None:
-                    raise GrammarError(f"{current.key} uses {key}, which is not defined")
+                    raise GrammarError(
+                        f"{tree.key} uses {key}, which is not defined "
+                        f"(for a plain word, write \\{key})"
+                    )
                 sub_flat, sub_tree = walk_tree(root, definition, values, start_w, rng)
                 passthrough = definition.passthrough
 
@@ -64,25 +68,20 @@ def walk_tree(root, current, values=None, start_w=0, rng=random):
         # Regular word
         else:
             start_w += 1
-            flat.add(key)
-            has_value_parent, parent_line = current.has_parent("value")
-            if has_value_parent:
-                tree.type = "value"
-                tree.key = ".".join(parent_line)
-                tree.add(key)
-            elif current.type == "value":
-                tree.add(key)
+            flat.add(Node.word(key))
+            if tree.type == "value":
+                tree.add(Node.word(key))
 
     return flat, tree
 
 
 def supplied_value(key, text):
-    flat = Node(">")
+    flat = Node.flat()
     tree = Node(key)
     for word in str(text).split():
-        flat.add(word)
+        flat.add(Node.word(word))
         if key.startswith("$"):
-            tree.add(word)
+            tree.add(Node.word(word))
     return flat, tree
 
 

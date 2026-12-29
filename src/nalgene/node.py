@@ -12,21 +12,39 @@ class Node:
         self.optional = False
         self.position = None
 
-        # Parse type and options
-        if len(key) > 0:
-            if len(key) > 1 and key.endswith('='):
-                self.passthrough = True
-                key = key[:-1]
-            type_key = key[0]
-            if type_key in node_types:
-                self.type = node_types[type_key]
-        else:
+        # A name is a type character and some text, or % alone for the start
+        # phrase. Only names can be optional: in "you?" it's punctuation.
+        name = key[:-1] if key.endswith('?') else key
+        if name[:1] in node_types and (len(name) > 1 or name == '%'):
+            self.type = node_types[name[0]]
+            self.optional = name != key
+        elif key == '':
             self.type = 'root?'
         self.key = key
 
         self.parent = None
         self.children = []
         self.children_by_key = {}
+
+    @classmethod
+    def word(cls, text):
+        """A regular word, even if it looks like a name, e.g. "$5"."""
+        node = cls('')
+        node.type = 'word'
+        node.key = text
+        return node
+
+    @classmethod
+    def flat(cls):
+        """An empty sentence, to add words to."""
+        node = cls('>')
+        node.type = 'flat'
+        return node
+
+    @property
+    def name(self):
+        """The key without the `?` that marks it as optional."""
+        return self.key[:-1] if self.optional else self.key
 
     @property
     def printable_key(self):
@@ -110,7 +128,7 @@ class Node:
 
     @property
     def in_flat(self):
-        return self.key == '>'
+        return self.type == 'flat'
 
     def to_json(self):
         children = []
@@ -129,7 +147,7 @@ class Node:
     def raw_str(self):
         s = ""
         if self.is_leaf:
-            return self.key
+            return '' if self.in_flat else self.key
         elif self.type == 'seq':
             return ' '.join([c.key for c in self.children])
         for child in self.children:

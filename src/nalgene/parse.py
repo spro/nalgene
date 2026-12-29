@@ -36,11 +36,28 @@ def parse_string(base_dir, string):
         if depth >= len(path):
             raise GrammarError(f"Line {line_number} is indented too far: {text!r}")
 
+        parent = path[depth]
+        if depth > 0 and parent.is_leaf:
+            mark_passthrough(parent)
+
         node = Node(text)
-        path[depth].add(node)
+        parent.add(node)
         path[depth + 1 :] = [node]
 
     return root
+
+
+def mark_passthrough(node):
+    """Read the `=` at the end of a definition's name.
+
+    Only for lines with something under them: elsewhere it's part of a word.
+    """
+    if len(node.key) > 1 and node.key.endswith("="):
+        siblings = node.parent.children_by_key
+        del siblings[node.key]
+        node.key = node.key[:-1]
+        node.passthrough = True
+        siblings[node.key] = node
 
 
 def parse_file(base_dir, filename):
@@ -53,8 +70,18 @@ def tokenizeLeaf(node):
     tokens = node.key.split()
     node.type = "seq"
     node.key = "seq"
+    node.optional = False
     for token in tokens:
-        node.add(token)
+        node.add(parse_token(token))
+
+
+def parse_token(text):
+    """Turn a token into a name, e.g. `$place`, or a word with its escapes removed."""
+    node = Node(text)
+    if node.type != "word":
+        return node
+    # Other backslashes are left alone: \\n is a line break
+    return Node.word(re.sub(r"\\([%$@~?#\\])", r"\1", text))
 
 
 def load_grammar(path):

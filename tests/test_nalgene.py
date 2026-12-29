@@ -39,8 +39,21 @@ def test_positions_match_words():
 
 
 def test_recursive_phrases_are_completed():
-    for sentence, _ in sample(grammar("%\n    a % b\n    x\n")):
-        assert sentence.count("a") == sentence.count("b")
+    for start, source in [("%", "%\n    a % b\n    x\n"), ("%p", "%\n    %p\n\n%p\n    a %p b\n    x\n")]:
+        depths = set()
+        for sentence, tree in sample(grammar(source), entry=start):
+            depth = sentence.count("a")
+            assert sentence.split() == ["a"] * depth + ["x"] + ["b"] * depth
+            for _ in range(depth):
+                (tree,) = tree.children
+                assert tree.key == start
+            assert tree.is_leaf
+            depths.add(depth)
+        assert {0, 1, 2, 3} <= depths
+
+
+def test_optional_recursion_to_the_start_phrase():
+    assert {"a", "a a", "a a a"} <= {s for s, _ in sample(grammar("%\n    a %?\n"))}
 
 
 def test_passthrough_adds_children_to_parent():
@@ -69,6 +82,65 @@ def test_tabs_indent_like_four_spaces():
 
 def test_punctuation_is_not_an_optional_token():
     assert {s for s, _ in sample(grammar("%\n    really ?\n"))} == {"really ?"}
+
+
+def test_question_mark_stays_on_plain_words():
+    assert {s for s, _ in sample(grammar("%\n    how are you?\n"))} == {"how are you?"}
+
+
+@pytest.mark.parametrize("kind", "~$%@")
+def test_names_can_be_optional(kind):
+    g = grammar(f"%\n    a {kind}x? b\n\n{kind}x\n    hi\n")
+    assert {s for s, _ in sample(g)} == {"a b", "a hi b"}
+
+
+def test_nothing_left_after_optional_tokens():
+    g = grammar("%\n    %greet\n\n%greet\n    ~hi?\n\n~hi\n    hi\n")
+    assert {s for s, _ in sample(g)} == {"", "hi"}
+
+
+def test_greater_than_sign_is_a_word():
+    g = grammar("%\n    $sign\n\n$sign\n    >\n")
+    sentence, tree = generate(g)
+    assert sentence == tree["$sign"].value == ">"
+
+
+@pytest.mark.parametrize("line, value", [("~big tokyo", "greater tokyo"), ("~big", "greater")])
+def test_synonyms_in_value_categories(line, value):
+    g = grammar(f"%\n    $place\n\n$place\n    city\n        {line}\n\n~big\n    greater\n")
+    sentence, tree = generate(g)
+    assert sentence == value
+    assert tree.to_json()["children"] == [
+        {"key": "$place.city", "position": (0, len(value.split()) - 1, len(value.split())),
+         "children": value.split()}
+    ]
+
+
+def test_equals_sign_stays_on_words():
+    for line in ["x= 5", "5 =x=", "x=", "%n and x="]:
+        g = grammar(f"%\n    {line}\n\n%n\n    n\n")
+        assert generate(g)[0] == line.replace("%", "")
+
+
+def test_passthrough_value_category():
+    g = grammar("%\n    $place.city\n\n$place\n    city=\n        $name\n\n$name\n    rome\n")
+    _, tree = generate(g)
+    assert [child.key for child in tree] == ["$name"]
+
+
+def test_escapes():
+    source = r"\# pay \$5 \@bob \~x \% you\? \$x? a\\b \n"
+    g = grammar(f"%\n    $text\n\n$text\n    {source}\n")
+    sentence, tree = generate(g)
+    assert sentence == r"# pay $5 @bob ~x % you? $x? a\b \n"
+    assert tree.to_json()["children"][0]["children"] == sentence.split()
+
+
+def test_supplied_values_are_plain_words():
+    g = grammar("%\n    $price\n\n$price\n    free\n")
+    sentence, tree = generate(g, values={"$price": "$5 %off x= ~a?"})
+    assert sentence == tree["$price"].value == "$5 %off x= ~a?"
+    assert tree.to_json()["children"][0]["children"] == ["$5", "%off", "x=", "~a?"]
 
 
 def test_supplied_values():

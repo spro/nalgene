@@ -1,27 +1,56 @@
 import argparse
 import json
+import os
 import random
 import sys
 
-from nalgene.generate import fix_sentence, generate
+from nalgene.generate import check_values, fix_sentence, generate
 from nalgene.parse import GrammarError, load_grammar
 
 
-def parse_values(args):
-    """Read `--name value` and `--name=value` pairs into `{"$name": "value"}`."""
-    values = {}
+OPTIONS = ("--help", "--seed", "--json", "--input")
+
+
+def split_values(args):
+    """Separate `--name value` and `--name=value` pairs from the other arguments.
+
+    Returns `({"$name": "value"}, others)`. This comes before argparse, which
+    would read the value after a name it doesn't know as the entry phrase.
+    """
+    values, others = {}, []
     args = list(args)
     while args:
-        name = args.pop(0)
-        if not name.startswith("--") or len(name) == 2:
-            raise ValueError(f"unexpected argument {name}")
-        name, has_value, value = name[2:].partition("=")
+        arg = args.pop(0)
+        name, has_value, value = arg.partition("=")
+        if arg == "--":
+            return values, [*others, arg, *args]
+        if not name.startswith("--") or name in OPTIONS:
+            others.append(arg)
+            continue
         if not has_value:
-            if not args:
-                raise ValueError(f"--{name} needs a value")
+            if not args or args[0].startswith("--"):
+                raise ValueError(f"{name} needs a value")
             value = args.pop(0)
-        values["$" + name] = value
-    return values
+        values["$" + name[2:]] = value
+    return values, others
+
+
+def read_command(file):
+    """Read the entry and values from an `--input` file."""
+    command = json.load(file)
+    if not isinstance(command, dict):
+        raise ValueError('the input must be a JSON object with "entry" and "values"')
+    entry, values = command.get("entry") or "", command.get("values") or {}
+    if not isinstance(entry, str):
+        raise ValueError('"entry" in the input must be text')
+    if not isinstance(values, dict):
+        raise ValueError('"values" in the input must be an object of names and values')
+    # The $ is optional, as it is on the command line
+    values = {
+        name if name.startswith(("$", "%", "~", "@")) else "$" + name: value
+        for name, value in values.items()
+    }
+    return entry, values
 
 
 def main(argv=None):
@@ -39,22 +68,28 @@ def main(argv=None):
     parser.add_argument(
         "--input", help='JSON file with "entry" and "values" ("-" reads standard input)'
     )
-    args, rest = parser.parse_known_args(argv)
 
     try:
-        command = {}
+        option_values, others = split_values(sys.argv[1:] if argv is None else argv)
+    except ValueError as error:
+        parser.error(str(error))
+    args = parser.parse_args(others)
+
+    try:
+        input_entry, input_values = "", {}
         if args.input == "-":
-            command = json.load(sys.stdin)
+            input_entry, input_values = read_command(sys.stdin)
         elif args.input:
             with open(args.input, encoding="utf-8") as f:
-                command = json.load(f)
+                input_entry, input_values = read_command(f)
 
-        entry = args.entry or command.get("entry") or "%"
+        entry = args.entry or input_entry or "%"
         if not entry.startswith("%"):
             entry = "%" + entry
-        values = {**command.get("values", {}), **parse_values(rest)}
 
         grammar = load_grammar(args.grammar)
+        check_values(grammar, option_values, label=lambda name: "--" + name.lstrip("$"))
+        values = {**input_values, **option_values}
         rng = random.Random(args.seed)
         for _ in range(args.n):
             sentence, tree = generate(grammar, entry, values, rng)
@@ -63,5 +98,10 @@ def main(argv=None):
             else:
                 print(">", fix_sentence(sentence))
                 print(tree)
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # Whatever was reading the output, e.g. head, has seen enough. Python
+        # flushes once more on exit, so give it somewhere to write to.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
     except (GrammarError, OSError, ValueError) as error:
         parser.error(str(error))

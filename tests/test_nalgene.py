@@ -1,5 +1,8 @@
+import io
 import json
 import random
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -316,3 +319,59 @@ def test_cli_input_file(tmp_path, capsys):
     path.write_text(json.dumps({"entry": "%getWeather", "values": {"$location": "rome"}}))
     main([str(EXAMPLES / "weather.nlg"), "--input", str(path)])
     assert "rome" in capsys.readouterr().out
+
+
+def test_cli_value_without_entry(capsys):
+    main([str(EXAMPLES / "weather.nlg"), "--location", "oslo", "--seed", "1", "-n", "5"])
+    assert capsys.readouterr().out.count("( $location") == 5
+    main([str(EXAMPLES / "weather.nlg"), "--location=oslo", "getWeather"])
+    assert "oslo" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "args, message",
+    [
+        (["weather.nlg", "--locaton", "oslo"], "uses --locaton. Did you mean --location?"),
+        (["iot.nlg", "--location", "oslo"], "uses --location. Did you mean --location.city?"),
+        (["weather.nlg", "--location"], "--location needs a value"),
+        (["weather.nlg", "--location", "--json"], "--location needs a value"),
+        (["weather.nlg", "getWeather", "extra"], "unrecognized arguments: extra"),
+    ],
+)
+def test_cli_errors(args, message, capsys):
+    with pytest.raises(SystemExit):
+        main([str(EXAMPLES / args[0]), *args[1:]])
+    assert message in capsys.readouterr().err
+
+
+def run_with_input(monkeypatch, command):
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(command)))
+    main([str(EXAMPLES / "weather.nlg"), "--input", "-"])
+
+
+def test_cli_input_nulls(monkeypatch, capsys):
+    run_with_input(monkeypatch, {"entry": None, "values": None})
+    assert "( $location" in capsys.readouterr().out
+
+
+def test_cli_input_names_without_dollar_sign(monkeypatch, capsys):
+    run_with_input(monkeypatch, {"values": {"location": "oslo"}})
+    assert "oslo" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "command", [[], {"entry": 5}, {"values": ["oslo"]}, {"values": {"$location": None}}]
+)
+def test_cli_bad_input_is_reported(command, monkeypatch, capsys):
+    with pytest.raises(SystemExit):
+        run_with_input(monkeypatch, command)
+    assert "must be" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("n", ["1", "20000"])
+def test_cli_stops_quietly_when_the_reader_does(n):
+    args = [sys.executable, "-m", "nalgene", str(EXAMPLES / "iot.nlg"), "-n", n]
+    with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+        process.stdout.close()
+        assert process.stderr.read() == b""
+    assert process.returncode == 0

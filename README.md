@@ -12,7 +12,7 @@ Nalgene generates pairs of sentences and grammar trees by a random (or guided) w
 	```
     ( %setDeviceState
         ( $device.name light )
-        ( $device.state on ) ) )
+        ( $device.state on ) )
 	```
 
 ## Install
@@ -29,7 +29,7 @@ Or from a clone, `uv run nalgene examples/iot.nlg`.
 $ nalgene [grammar.nlg] [entry] [--name value] ...
 ```
 
-By default, generation walks through the template tree from the entry `%` node and chooses phrases and values randomly. The numbers are each node's position in the sentence: first word, last word and number of words.
+By default, generation walks through the template tree from the entry `%` node and chooses phrases and values randomly. The numbers are each node's position in the sentence: first word, last word and number of words. Positions count from zero, so the first word is 0.
 
 ```
 $ nalgene examples/iot.nlg
@@ -47,7 +47,7 @@ $ nalgene examples/iot.nlg
                 ( $light_name (13, 15, 3) living room light ) ) ) ) )
 ```
 
-You can choose a phrase to start from, and supply values (the rest are chosen randomly):
+You can choose a phrase to start from, and supply values (the rest are chosen randomly). A value has to be named the way the grammar's sequences use it, e.g. `--location.city` for `$location.city`:
 
 ```
 $ nalgene examples/weather.nlg getWeather --location oslo
@@ -96,6 +96,36 @@ The indented lines under a node are the node's possible token sequences. Each to
 Each token is added to the output sentence and/or tree during generation, depending on the type.
 
 A standard .nlg file starts with a *start phrase* `%`, which is the default entry point for the generator. The generator may also use a specific entry point.
+
+Indent with four spaces, a tab, or any smaller number of spaces used throughout the file. Each name can only be defined once, and needs at least one sequence.
+
+### Comments
+
+Lines starting with `#` are ignored. A `#` later in a line is a regular word.
+
+### Imports
+
+`@import` adds the definitions from another file. The path is relative to the file it's written in.
+
+```
+@import numbers.nlg
+@import places/cities.nlg
+```
+
+### Escapes
+
+Put a backslash before a special character to use it as a regular word:
+
+```
+%offer
+    \$5 off, or 10 \% for you \@bob
+```
+
+```
+> $5 off, or 10 % for you @bob
+```
+
+This works for `%`, `$`, `@`, `~`, `?`, `#` and the backslash itself. Only the start of a word needs it, so `10%` and `me@example.com` are fine as they are. A `%` by itself is the start phrase.
 
 ## Phrases
 
@@ -171,6 +201,32 @@ $location
     ( $location san francisco ) )
 ```
 
+### Categories
+
+A value can be split into categories, by indenting another level:
+
+```
+%getWeather
+    what is the weather in $location
+    how is the weather in the city of $location.city
+
+$location
+    city
+        boston
+        tokyo
+    state
+        texas
+        new york
+```
+
+`$location` chooses from any category, and `$location.city` from just one. The tree has the category either way:
+
+```
+> what is the weather in new york
+( %getWeather
+    ( $location.state new york ) )
+```
+
 ## Refs
 
 **TODO**: Better name for this
@@ -189,7 +245,7 @@ As an alternative to the freeform `$value`, there is a `@ref` leaf node which re
     office light
     light in the office
 
-@living
+@living_room_light
     light in the den
     light in the living room
     living room light
@@ -225,7 +281,7 @@ Synonyms, marked `~synonym`, are output only on the sentence side, and are usefu
 
 ## Optional tokens
 
-Tokens with a `?` at the end will be used only 50% of the time.
+Names with a `?` at the end (`%phrase?`, `$value?`, `@ref?` or `~synonym?`) will be used only 50% of the time. Regular words keep their question mark, as in `how are you?`. To end a regular word that looks like a name with one, escape the start: `\$5?`.
 
 ```
 %findFood

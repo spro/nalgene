@@ -31,6 +31,21 @@ def test_examples_generate(name):
         assert tree.key == "%"
 
 
+def test_example_values():
+    numbers = load_grammar(EXAMPLES / "numbers.nlg")["$number"]
+    assert [seq.value for seq in numbers] == [*"0123456789", "$number $number"]
+    assert "San Francisco" in {seq.value for seq in load_grammar(EXAMPLES / "locations.nlg")["$location.city"]}
+    assert not any("the the" in s for s, _ in sample(load_grammar(EXAMPLES / "iot.nlg"), 2000))
+
+
+def test_readme_trees_are_balanced():
+    blocks = (EXAMPLES.parent / "README.md").read_text().split("```")[1::2]
+    trees = [block for block in blocks if "( %" in block]
+    assert trees
+    for tree in trees:
+        assert tree.count("(") == tree.count(")")
+
+
 def test_positions_match_words():
     g = grammar("%\n    ~hi? go to $place\n\n~hi\n    oh hello\n\n$place\n    new york\n    rome\n")
     for sentence, tree in sample(g):

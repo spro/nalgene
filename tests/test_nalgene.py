@@ -150,6 +150,54 @@ def test_supplied_values():
         assert tree["$location"].value == "new york"
 
 
+PLACES = "%\n    $place.city\n\n$place\n    city\n        rome\n    state\n        ohio\n"
+
+
+@pytest.mark.parametrize(
+    "name, hint",
+    [
+        ("$plcae.city", r"Did you mean \$place.city\?"),
+        ("$place", r"Did you mean \$place.city\?"),
+        ("place.city", r"Did you mean \$place.city\?"),
+        ("$unrelated", r"uses \$unrelated$"),
+    ],
+)
+def test_unused_value_names_are_reported(name, hint):
+    with pytest.raises(GrammarError, match=hint):
+        generate(grammar(PLACES), values={name: "oslo"})
+
+
+def test_unused_category_is_reported():
+    g = grammar(PLACES.replace("$place.city", "$place"))
+    with pytest.raises(GrammarError, match=r"Did you mean \$place\?"):
+        generate(g, values={"$place.city": "oslo"})
+
+
+def test_supplied_optional_value():
+    g = grammar("%\n    in $place?\n\n$place\n    rome\n")
+    assert {s for s, _ in sample(g, values={"$place": "oslo"})} == {"in", "in oslo"}
+
+
+@pytest.mark.parametrize("value", [None, True, ["oslo"]])
+def test_supplied_value_must_be_text(value):
+    with pytest.raises(GrammarError, match="must be text or a number"):
+        generate(grammar(PLACES), values={"$place.city": value})
+
+
+@pytest.mark.parametrize(
+    "source, loop",
+    [
+        ("%\n    %a\n\n%a\n    x %a\n", "%a > %a"),
+        ("%\n    %a\n\n%a\n    %b\n\n%b\n    %a y\n", "(%a > %b > %a|%b > %a > %b)"),
+        ("%\n    %\n", "% > %"),
+        ("$x\n    city\n        $x\n", "city > [$]x > city|[$]x > city > [$]x"),
+    ],
+)
+def test_endless_recursion_is_reported(source, loop):
+    with pytest.raises(GrammarError, match=f"recursion: ({loop})\\. "):
+        generate(grammar(source), entry=source.split()[0])
+
+
 def test_undefined_token_is_named():
     with pytest.raises(GrammarError, match="%missing"):
         generate(grammar("%\n    %missing\n"))
